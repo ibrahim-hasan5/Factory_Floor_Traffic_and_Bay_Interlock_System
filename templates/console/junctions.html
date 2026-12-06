@@ -1,0 +1,143 @@
+{% extends "console/base.html" %}
+{% load static traffic_ui %}
+{% block title %}Junction management{% endblock %}
+{% block page_key %}junctions{% endblock %}
+{% block content %}
+
+<section class="page-heading">
+  <div>
+    <span class="eyebrow">JUNCTION REGISTRY</span>
+    <h1>Junctions</h1>
+    <p>Junctions are data, not hardcoded deployments. Creating one initialises four direction configs and four RED signals in a single transaction, then writes a <code class="inline-code">JUNCTION_CREATED</code> audit row.</p>
+  </div>
+  <span class="tag tag-outline">{{ junctions|length }} CONFIGURED</span>
+</section>
+
+<section class="panel" aria-labelledby="registry-heading">
+  <div class="panel-head">
+    <div>
+      <span class="eyebrow">LIVE INVENTORY</span>
+      <h2 id="registry-heading">Configured junctions</h2>
+    </div>
+    <span class="mini-meta">Read model · no state mutation</span>
+  </div>
+
+  {% if junctions %}
+    <div class="junction-grid">
+      {% for junction in junctions %}
+        <article class="junction-card">
+          <div class="junction-card-head">
+            <div>
+              <div class="junction-code">{{ junction.code }}</div>
+              <div class="junction-name">{{ junction.name }}</div>
+            </div>
+            <span class="mode-chip {{ junction.mode|mode_class }}">
+              <span class="chip-dot" aria-hidden="true"></span>
+              <span>{{ junction.mode|pretty_enum }}</span>
+            </span>
+          </div>
+          <div class="junction-stats">
+            <span>Controller <strong>{{ junction.controller_status }}</strong></span>
+            <span>Release <strong>{{ junction.active_axis|default:"ALL RED" }}</strong></span>
+            <span>Queued <strong>{{ junction.total_queued }}</strong></span>
+            <span>Actual green <strong>{% if junction.actual_green %}{{ junction.actual_green|join:", " }}{% else %}NONE{% endif %}</strong></span>
+          </div>
+          {% if junction.emergency_waiting %}
+            <div class="alert alert-emergency" style="margin:0;">
+              <span class="alert-symbol" aria-hidden="true">EM</span>
+              <div><strong>EMERGENCY VEHICLE WAITING</strong><p>Preemption will preserve the mandatory clearance sequence.</p></div>
+            </div>
+          {% endif %}
+          <div class="button-row">
+            <a class="btn btn-primary" href="/?junction={{ junction.id }}">Open console</a>
+            <a class="btn" href="/audit/?junction={{ junction.id }}">Audit history</a>
+          </div>
+        </article>
+      {% endfor %}
+    </div>
+  {% else %}
+    <div class="empty-inline">
+      <strong>No junctions exist yet.</strong>
+      <p>Use the form below, or run <code class="inline-code">python manage.py seed_demo</code> for an explicitly labelled demo junction.</p>
+    </div>
+  {% endif %}
+</section>
+
+<section class="panel" id="create-junction" aria-labelledby="create-heading" style="margin-top:16px;">
+  <div class="panel-head">
+    <div>
+      <span class="eyebrow">DYNAMIC CONFIGURATION</span>
+      <h2 id="create-heading">Create a junction</h2>
+    </div>
+    <span class="tag tag-outline">POST /api/junctions</span>
+  </div>
+
+  <form id="create-junction-form" autocomplete="off">
+    <div class="create-grid">
+      <label class="field">
+        <span class="field-label">Junction code *</span>
+        <input class="input" name="code" required maxlength="20" pattern="[A-Za-z0-9][A-Za-z0-9 _\-]*" placeholder="JCT-B2">
+      </label>
+      <label class="field span-2">
+        <span class="field-label">Name *</span>
+        <input class="input" name="name" required maxlength="120" placeholder="Bay 2 cross-aisle">
+      </label>
+      <label class="field span-2">
+        <span class="field-label">Location</span>
+        <input class="input" name="location" maxlength="200" placeholder="Factory floor · north loading zone">
+      </label>
+      <label class="field">
+        <span class="field-label">Created by</span>
+        <input class="input" name="actor" maxlength="80" value="console-operator">
+      </label>
+
+      <label class="field">
+        <span class="field-label">Yellow clearance (s)</span>
+        <input class="input" type="number" name="yellow_seconds" min="1" max="30" value="{{ timing_defaults.yellow_seconds }}">
+      </label>
+      <label class="field">
+        <span class="field-label">All-red dwell (s)</span>
+        <input class="input" type="number" name="all_red_seconds" min="1" max="30" value="{{ timing_defaults.all_red_seconds }}">
+      </label>
+      <label class="field">
+        <span class="field-label">Minimum green (s)</span>
+        <input class="input" type="number" name="min_green_seconds" min="1" max="120" value="{{ timing_defaults.min_green_seconds }}">
+      </label>
+      <label class="field">
+        <span class="field-label">Maximum green (s)</span>
+        <input class="input" type="number" name="max_green_seconds" min="5" max="600" value="{{ timing_defaults.max_green_seconds }}">
+      </label>
+      <label class="field">
+        <span class="field-label">Manual expiry (s)</span>
+        <input class="input" type="number" name="manual_override_seconds" min="10" max="3600" value="{{ timing_defaults.manual_override_seconds }}">
+      </label>
+      <label class="field">
+        <span class="field-label">ACK timeout (s)</span>
+        <input class="input" type="number" name="command_timeout_seconds" min="3" max="120" value="{{ timing_defaults.command_timeout_seconds }}">
+      </label>
+
+      <div class="field span-3">
+        <span class="field-label">Enabled approaches</span>
+        <div class="checkbox-row">
+          {% for direction in directions %}
+            <label class="check">
+              <input type="checkbox" name="direction" value="{{ direction }}" checked>
+              {{ direction }}
+            </label>
+          {% endfor %}
+        </div>
+        <p class="hint">Disabled approaches still exist as signal rows (default RED) but telemetry for them is rejected.</p>
+      </div>
+    </div>
+
+    <div id="create-errors" class="form-errors" role="alert" hidden></div>
+
+    <div class="button-row" style="margin-top:14px;">
+      <button class="btn btn-primary" type="submit">Create junction</button>
+      <a class="btn btn-ghost" href="/">Cancel</a>
+      <span class="hint" style="align-self:center;">The console submits this form to the same public API used by the Postman collection.</span>
+    </div>
+  </form>
+</section>
+
+{% endblock %}

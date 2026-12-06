@@ -1,0 +1,45 @@
+{% load static %}<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>{% block title %}Operator Console{% endblock %} · Factory Traffic</title>
+  <link rel="stylesheet" href="{% static 'css/console.css' %}">
+  <script src="{% static 'js/htmx.min.js' %}" defer></script>
+  <script src="{% static 'js/console.js' %}" defer></script>
+</head>
+<body data-junction-id="{{ selected_junction.pk|default:'' }}" data-page="{% block page_key %}console{% endblock %}">
+  <header class="app-header">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true"><span>FT</span></span>
+      <div class="brand-copy">
+        <span class="brand-title">Factory Floor Traffic</span>
+        <span class="brand-sub">Bay Interlock &amp; Signal Control</span>
+      </div>
+    </div>
+    <nav class="main-nav" aria-label="Primary">
+      <a href="/" class="nav-link {% if request.resolver_match.url_name == 'console-dashboard' %}is-active{% endif %}">Console</a>
+      <a href="/audit/" class="nav-link {% if request.resolver_match.url_name == 'console-audit' %}is-active{% endif %}">Audit history</a>
+      <a href="/junctions/" class="nav-link {% if request.resolver_match.url_name == 'console-junctions' %}is-active{% endif %}">Junctions</a>
+    </nav>
+    <div class="header-meta">
+      <span class="env-tag">SIMULATION ENV</span>
+      <span class="clock" id="utc-clock" aria-label="Current UTC time">--:--:-- UTC</span>
+    </div>
+  </header>
+
+  <div id="global-error" class="global-error" role="alert" hidden>
+    <strong>Connection problem.</strong>
+    <span id="global-error-text">The backend did not respond. Retrying automatically.</span>
+    <button type="button" class="btn btn-ghost btn-sm" data-dismiss-error>Dismiss</button>
+  </div>
+
+  <main class="page-shell">
+    {% block content %}{% endblock %}
+  </main>
+
+  <div id="toast-region" class="toast-region" role="status" aria-live="polite"></div>
+  <div class="sr-only" aria-live="polite" id="sr-status"></div>
+</body>
+</html>

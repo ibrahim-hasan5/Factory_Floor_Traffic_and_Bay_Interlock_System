@@ -1,0 +1,161 @@
+{% extends "console/base.html" %}
+{% load static traffic_ui %}
+{% block title %}Operator Console{% endblock %}
+{% block page_key %}dashboard{% endblock %}
+{% block content %}
+
+{% if not selected_junction %}
+  <section class="empty-state panel">
+    <span class="eyebrow">NO JUNCTIONS CONFIGURED</span>
+    <h1>No junction is available</h1>
+    <p>Create the first junction to start receiving telemetry. Junction A is seeded only by the explicit <code>seed_demo</code> command; it is not hardcoded in the application.</p>
+    <div class="button-row">
+      <a class="btn btn-primary" href="/junctions/">Create a junction</a>
+      <code class="inline-code">python manage.py seed_demo</code>
+    </div>
+  </section>
+{% else %}
+  <section class="console-toolbar">
+    <div class="toolbar-left">
+      <label class="field field-inline">
+        <span class="field-label">Junction</span>
+        <select id="junction-selector" class="select">
+          {% for junction in junctions %}
+            <option value="{{ junction.id }}" {% if junction.id == selected_junction.pk %}selected{% endif %}>
+              {{ junction.code }} · {{ junction.name }}
+            </option>
+          {% endfor %}
+        </select>
+      </label>
+      <div class="mode-chip {{ snapshot.junction.mode|mode_class }}" id="mode-chip">
+        <span class="chip-dot" aria-hidden="true"></span>
+        <span id="mode-label">{{ snapshot.junction.mode|pretty_enum }}</span>
+      </div>
+      <span class="toolbar-note" id="last-sync" data-synced-at="{{ snapshot.server_time|date:'c' }}">
+        Updated {{ snapshot.server_time|date:"H:i:s" }} UTC
+      </span>
+    </div>
+    <div class="toolbar-right">
+      <span class="mini-meta">Controller <strong id="controller-mini">{{ snapshot.junction.controller_status }}</strong></span>
+      <span class="mini-meta">Worker <strong id="worker-mini">{% if snapshot.worker.online %}ONLINE{% else %}OFFLINE{% endif %}</strong></span>
+      <span class="mini-meta">v<strong id="version-mini">{{ snapshot.junction.version }}</strong></span>
+    </div>
+  </section>
+
+  <section
+    id="dashboard-panel"
+    class="dashboard-region"
+    hx-get="/console/partials/dashboard/?junction={{ selected_junction.pk }}"
+    hx-trigger="every 1000ms"
+    hx-swap="innerHTML"
+    hx-indicator="#poll-indicator"
+    aria-live="off"
+  >
+    {% include "console/_dashboard.html" %}
+  </section>
+  <div class="poll-indicator" id="poll-indicator" aria-hidden="true"><span class="spinner"></span> UPDATING</div>
+
+  <section class="lower-grid">
+    <section class="panel simulation-panel" aria-labelledby="simulation-heading">
+      <div class="panel-head">
+        <div>
+          <span class="eyebrow">OPERATOR SIMULATION</span>
+          <h2 id="simulation-heading">Field input &amp; controller responses</h2>
+        </div>
+        <span class="tag tag-outline">REAL API CALLS · NO FRONTEND FAKING</span>
+      </div>
+
+      <div class="sim-controls">
+        <label class="field">
+          <span class="field-label">Approach</span>
+          <select id="sim-direction" class="select">
+            {% for direction in directions %}<option value="{{ direction }}">{{ direction }}</option>{% endfor %}
+          </select>
+        </label>
+        <label class="field">
+          <span class="field-label">Vehicle type</span>
+          <select id="sim-vehicle-type" class="select">
+            <option value="TRUCK">Truck</option>
+            <option value="FORKLIFT">Forklift</option>
+            <option value="EMPLOYEE_VEHICLE">Employee vehicle</option>
+            <option value="EMERGENCY">Emergency vehicle</option>
+          </select>
+        </label>
+        <label class="field">
+          <span class="field-label">Vehicle ID</span>
+          <input id="sim-vehicle-id" class="input" value="" placeholder="auto-generated" autocomplete="off">
+        </label>
+        <label class="field">
+          <span class="field-label">Operator</span>
+          <input id="sim-operator" class="input" value="console-operator" autocomplete="off">
+        </label>
+      </div>
+
+      <div class="control-groups">
+        <div class="control-group">
+          <span class="control-title">Telemetry</span>
+          <div class="button-row">
+            <button type="button" class="btn btn-primary" data-action="arrive">Simulate arrival</button>
+            <button type="button" class="btn" data-action="clear">Simulate clearance</button>
+            <button type="button" class="btn btn-danger-quiet" data-action="emergency">Emergency arrival</button>
+          </div>
+        </div>
+        <div class="control-group">
+          <span class="control-title">Operator commands</span>
+          <div class="button-row">
+            <button type="button" class="btn" data-action="manual-green">Manual GREEN</button>
+            <button type="button" class="btn" data-action="return-auto">Return to automatic</button>
+          </div>
+        </div>
+        <div class="control-group">
+          <span class="control-title">Controller simulation</span>
+          <div class="button-row">
+            <button type="button" class="btn btn-controller" data-action="controller-ack">ACK pending</button>
+            <button type="button" class="btn btn-controller" data-action="controller-nack">NACK</button>
+            <button type="button" class="btn btn-controller" data-action="controller-offline">OFFLINE</button>
+            <button type="button" class="btn btn-controller" data-action="controller-delayed">DELAYED ACK</button>
+            <button type="button" class="btn btn-controller" data-action="controller-online">ONLINE / heartbeat</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="stress-row">
+        <div>
+          <span class="control-title">Concurrency verification</span>
+          <p class="hint">Fires truck arrival, emergency arrival, manual override, forklift arrival and a controller response against the live API within one second.</p>
+        </div>
+        <button type="button" class="btn btn-stress" data-action="stress">
+          <span class="stress-icon" aria-hidden="true">⚡</span> Run concurrent stress test
+        </button>
+      </div>
+
+      <div class="panel-subhead">
+        <span class="eyebrow">REQUEST LOG</span>
+        <button type="button" class="btn btn-ghost btn-sm" data-action="clear-log">Clear</button>
+      </div>
+      <ol class="api-log" id="api-log" aria-live="polite">
+        <li class="log-empty">No requests in this session. Simulation never pre-populates results.</li>
+      </ol>
+    </section>
+
+    <aside class="panel reference-panel" aria-labelledby="reference-heading">
+      <div class="panel-head">
+        <div>
+          <span class="eyebrow">CONTROL REFERENCE</span>
+          <h2 id="reference-heading">Current policy</h2>
+        </div>
+      </div>
+      <dl class="reference-list">
+        <div><dt>Clearance sequence</dt><dd>GREEN → YELLOW {{ snapshot.junction.timings.yellow_seconds }}s → ALL RED {{ snapshot.junction.timings.all_red_seconds }}s → GREEN</dd></div>
+        <div><dt>Priority order</dt><dd>Emergency &gt; Truck &gt; Forklift &gt; Employee vehicle</dd></div>
+        <div><dt>Manual override</dt><dd>Expires after {{ snapshot.junction.timings.manual_override_seconds }}s</dd></div>
+        <div><dt>ACK timeout</dt><dd>{{ snapshot.junction.timings.command_timeout_seconds }}s, then fail-safe</dd></div>
+        <div><dt>Worker tick</dt><dd>DB-backed timers, no request-handler sleeps</dd></div>
+      </dl>
+      <div class="reference-note">
+        <strong>Desired ≠ actual.</strong> The left/right signal lamp rows show requested (REQ) and PLC-confirmed (ACT) states independently. A controller timeout or mismatch degrades the junction; it never fabricates a confirmation.
+      </div>
+    </aside>
+  </section>
+{% endif %}
+{% endblock %}

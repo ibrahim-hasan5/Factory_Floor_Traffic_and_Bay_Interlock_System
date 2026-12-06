@@ -1,0 +1,298 @@
+{% load traffic_ui %}
+{% if snapshot %}
+<div class="status-strip">
+  <div class="status-item">
+    <span class="status-label">MODE</span>
+    <span class="status-value {{ snapshot.junction.mode|mode_class }}">{{ snapshot.junction.mode|pretty_enum }}</span>
+  </div>
+  <div class="status-item">
+    <span class="status-label">CONTROLLER</span>
+    <span class="status-value status-{{ snapshot.junction.controller_status|lower }}">
+      {{ snapshot.junction.controller_status }}{% if snapshot.junction.controller_id %} · {{ snapshot.junction.controller_id }}{% endif %}
+    </span>
+  </div>
+  <div class="status-item">
+    <span class="status-label">ACTIVE RELEASE</span>
+    <span class="status-value">
+      {% if snapshot.junction.active_axis == "NS" %}NORTH / SOUTH{% elif snapshot.junction.active_axis == "EW" %}EAST / WEST{% else %}NONE — ALL RED{% endif %}
+    </span>
+  </div>
+  <div class="status-item">
+    <span class="status-label">QUEUED VEHICLES</span>
+    <span class="status-value mono">{{ snapshot.total_queued }}</span>
+  </div>
+  <div class="status-item">
+    <span class="status-label">WORKER</span>
+    <span class="status-value {% if snapshot.worker.online %}status-online{% else %}status-offline{% endif %}">
+      {% if snapshot.worker.online %}RUNNING{% else %}NOT DETECTED{% endif %}
+      {% if snapshot.worker.age_seconds is not None %}<span class="muted">· {{ snapshot.worker.age_seconds }}s</span>{% endif %}
+    </span>
+  </div>
+  <div class="status-item status-item-right">
+    <span class="status-label">JUNCTION VERSION</span>
+    <span class="status-value mono">v{{ snapshot.junction.version }}</span>
+  </div>
+</div>
+
+{% if snapshot.safety.desired_conflict or snapshot.safety.actual_conflict %}
+<div class="alert alert-critical">
+  <span class="alert-symbol" aria-hidden="true">!</span>
+  <div>
+    <strong>SAFETY INVARIANT VIOLATION DETECTED</strong>
+    <p>{% if snapshot.safety.actual_conflict %}The PLC reports conflicting GREEN axes. {% endif %}{% if snapshot.safety.desired_conflict %}The desired state contains conflicting releases. {% endif %}No new GREEN will be issued; the junction requires fail-safe recovery.</p>
+  </div>
+</div>
+{% endif %}
+
+{% if snapshot.emergency_waiting %}
+<div class="alert alert-emergency">
+  <span class="alert-symbol" aria-hidden="true">EM</span>
+  <div>
+    <strong>EMERGENCY VEHICLE WAITING</strong>
+    <p>Emergency preemption has priority. The mandatory YELLOW → ALL RED clearance still applies before the emergency axis receives GREEN.</p>
+  </div>
+</div>
+{% endif %}
+
+{% if snapshot.junction.mode == "DEGRADED" or snapshot.junction.mode == "FAIL_SAFE" %}
+<div class="alert alert-warning">
+  <span class="alert-symbol" aria-hidden="true">!</span>
+  <div>
+    <strong>{{ snapshot.junction.mode|pretty_enum }} MODE</strong>
+    <p>{{ snapshot.junction.degraded_reason|default:"A controller fault or state mismatch stopped automatic operation. Desired state is ALL RED." }}</p>
+    <p class="alert-action">Simulate controller ACK/heartbeat, then use <em>Return to automatic</em> to resume.</p>
+  </div>
+</div>
+{% endif %}
+
+<div class="console-grid">
+  <section class="panel intersection-panel" aria-label="Live intersection">
+    <div class="panel-head">
+      <div>
+        <span class="eyebrow">LIVE INTERSECTION · {{ snapshot.junction.code }}</span>
+        <h2>{{ snapshot.junction.name }}</h2>
+      </div>
+      <div class="legend" aria-label="Signal legend">
+        <span class="legend-item"><i class="lamp lamp-red is-on"></i> RED</span>
+        <span class="legend-item"><i class="lamp lamp-yellow is-on"></i> YELLOW</span>
+        <span class="legend-item"><i class="lamp lamp-green is-on"></i> GREEN</span>
+        <span class="legend-sep"></span>
+        <span class="legend-note">REQ = desired · ACT = PLC confirmed</span>
+      </div>
+    </div>
+
+    <div class="intersection" role="group" aria-label="Four-way intersection state">
+      {% for direction in snapshot.directions %}
+        {% if direction.direction == "NORTH" %}
+        <article class="approach approach-north {% if direction.axis == snapshot.junction.active_axis %}is-active{% endif %} {% if direction.diverged %}is-diverged{% endif %}">
+          <div class="approach-head">
+            <span class="approach-name">{{ direction.direction }}</span>
+            <span class="axis-code">{{ direction.axis }}</span>
+          </div>
+          <div class="signal-pair">
+            <div class="signal-row">
+              <span class="signal-kind">REQ</span>
+              <span class="lamp-cluster" aria-hidden="true">
+                <i class="lamp lamp-red {% if direction.desired == 'RED' %}is-on{% endif %}"></i>
+                <i class="lamp lamp-yellow {% if direction.desired == 'YELLOW' %}is-on{% endif %}"></i>
+                <i class="lamp lamp-green {% if direction.desired == 'GREEN' %}is-on{% endif %}"></i>
+              </span>
+              <span class="signal-text state-{{ direction.desired|lower }}">{{ direction.desired }}</span>
+            </div>
+            <div class="signal-row">
+              <span class="signal-kind">ACT</span>
+              <span class="lamp-cluster" aria-hidden="true">
+                <i class="lamp lamp-red {% if direction.actual == 'RED' %}is-on{% endif %}"></i>
+                <i class="lamp lamp-yellow {% if direction.actual == 'YELLOW' %}is-on{% endif %}"></i>
+                <i class="lamp lamp-green {% if direction.actual == 'GREEN' %}is-on{% endif %}"></i>
+              </span>
+              <span class="signal-text state-{{ direction.actual|lower }}">{{ direction.actual }}</span>
+            </div>
+          </div>
+          <div class="approach-metrics">
+            <span class="queue-metric"><strong>{{ direction.queue_count }}</strong> queued</span>
+            <span class="wait-metric">oldest {{ direction.oldest_wait_seconds }}s</span>
+          </div>
+          <div class="vehicle-chips">
+            {% for type, count in direction.vehicle_types.items %}
+              <span class="vehicle-chip vehicle-{{ type|lower }}">{{ type|vehicle_label }} ×{{ count }}</span>
+            {% empty %}
+              <span class="vehicle-empty">—</span>
+            {% endfor %}
+          </div>
+        </article>
+        {% endif %}
+      {% endfor %}
+
+      {% for direction in snapshot.directions %}
+        {% if direction.direction == "WEST" %}
+        <article class="approach approach-west {% if direction.axis == snapshot.junction.active_axis %}is-active{% endif %} {% if direction.diverged %}is-diverged{% endif %}">
+          <div class="approach-head"><span class="approach-name">{{ direction.direction }}</span><span class="axis-code">{{ direction.axis }}</span></div>
+          <div class="signal-pair">
+            <div class="signal-row"><span class="signal-kind">REQ</span><span class="lamp-cluster" aria-hidden="true"><i class="lamp lamp-red {% if direction.desired == 'RED' %}is-on{% endif %}"></i><i class="lamp lamp-yellow {% if direction.desired == 'YELLOW' %}is-on{% endif %}"></i><i class="lamp lamp-green {% if direction.desired == 'GREEN' %}is-on{% endif %}"></i></span><span class="signal-text state-{{ direction.desired|lower }}">{{ direction.desired }}</span></div>
+            <div class="signal-row"><span class="signal-kind">ACT</span><span class="lamp-cluster" aria-hidden="true"><i class="lamp lamp-red {% if direction.actual == 'RED' %}is-on{% endif %}"></i><i class="lamp lamp-yellow {% if direction.actual == 'YELLOW' %}is-on{% endif %}"></i><i class="lamp lamp-green {% if direction.actual == 'GREEN' %}is-on{% endif %}"></i></span><span class="signal-text state-{{ direction.actual|lower }}">{{ direction.actual }}</span></div>
+          </div>
+          <div class="approach-metrics"><span class="queue-metric"><strong>{{ direction.queue_count }}</strong> queued</span><span class="wait-metric">oldest {{ direction.oldest_wait_seconds }}s</span></div>
+          <div class="vehicle-chips">{% for type, count in direction.vehicle_types.items %}<span class="vehicle-chip vehicle-{{ type|lower }}">{{ type|vehicle_label }} ×{{ count }}</span>{% empty %}<span class="vehicle-empty">—</span>{% endfor %}</div>
+        </article>
+        {% endif %}
+      {% endfor %}
+
+      <div class="intersection-hub">
+        <div class="hub-lane hub-lane-v" aria-hidden="true"><span class="lane-arrow">▲</span><span class="lane-arrow">▼</span></div>
+        <div class="hub-lane hub-lane-h" aria-hidden="true"><span class="lane-arrow">◀</span><span class="lane-arrow">▶</span></div>
+        <div class="hub-core">
+          <span class="hub-kicker">RELEASE</span>
+          <strong class="hub-axis">{% if snapshot.junction.active_axis == "NS" %}N ↔ S{% elif snapshot.junction.active_axis == "EW" %}E ↔ W{% else %}ALL RED{% endif %}</strong>
+          <span class="hub-sub">
+            {% if snapshot.junction.active_axis %}green {{ snapshot.junction.active_green_seconds }}s{% else %}no release{% endif %}
+          </span>
+        </div>
+      </div>
+
+      {% for direction in snapshot.directions %}
+        {% if direction.direction == "EAST" %}
+        <article class="approach approach-east {% if direction.axis == snapshot.junction.active_axis %}is-active{% endif %} {% if direction.diverged %}is-diverged{% endif %}">
+          <div class="approach-head"><span class="approach-name">{{ direction.direction }}</span><span class="axis-code">{{ direction.axis }}</span></div>
+          <div class="signal-pair">
+            <div class="signal-row"><span class="signal-kind">REQ</span><span class="lamp-cluster" aria-hidden="true"><i class="lamp lamp-red {% if direction.desired == 'RED' %}is-on{% endif %}"></i><i class="lamp lamp-yellow {% if direction.desired == 'YELLOW' %}is-on{% endif %}"></i><i class="lamp lamp-green {% if direction.desired == 'GREEN' %}is-on{% endif %}"></i></span><span class="signal-text state-{{ direction.desired|lower }}">{{ direction.desired }}</span></div>
+            <div class="signal-row"><span class="signal-kind">ACT</span><span class="lamp-cluster" aria-hidden="true"><i class="lamp lamp-red {% if direction.actual == 'RED' %}is-on{% endif %}"></i><i class="lamp lamp-yellow {% if direction.actual == 'YELLOW' %}is-on{% endif %}"></i><i class="lamp lamp-green {% if direction.actual == 'GREEN' %}is-on{% endif %}"></i></span><span class="signal-text state-{{ direction.actual|lower }}">{{ direction.actual }}</span></div>
+          </div>
+          <div class="approach-metrics"><span class="queue-metric"><strong>{{ direction.queue_count }}</strong> queued</span><span class="wait-metric">oldest {{ direction.oldest_wait_seconds }}s</span></div>
+          <div class="vehicle-chips">{% for type, count in direction.vehicle_types.items %}<span class="vehicle-chip vehicle-{{ type|lower }}">{{ type|vehicle_label }} ×{{ count }}</span>{% empty %}<span class="vehicle-empty">—</span>{% endfor %}</div>
+        </article>
+        {% endif %}
+      {% endfor %}
+
+      {% for direction in snapshot.directions %}
+        {% if direction.direction == "SOUTH" %}
+        <article class="approach approach-south {% if direction.axis == snapshot.junction.active_axis %}is-active{% endif %} {% if direction.diverged %}is-diverged{% endif %}">
+          <div class="approach-head"><span class="approach-name">{{ direction.direction }}</span><span class="axis-code">{{ direction.axis }}</span></div>
+          <div class="signal-pair">
+            <div class="signal-row"><span class="signal-kind">REQ</span><span class="lamp-cluster" aria-hidden="true"><i class="lamp lamp-red {% if direction.desired == 'RED' %}is-on{% endif %}"></i><i class="lamp lamp-yellow {% if direction.desired == 'YELLOW' %}is-on{% endif %}"></i><i class="lamp lamp-green {% if direction.desired == 'GREEN' %}is-on{% endif %}"></i></span><span class="signal-text state-{{ direction.desired|lower }}">{{ direction.desired }}</span></div>
+            <div class="signal-row"><span class="signal-kind">ACT</span><span class="lamp-cluster" aria-hidden="true"><i class="lamp lamp-red {% if direction.actual == 'RED' %}is-on{% endif %}"></i><i class="lamp lamp-yellow {% if direction.actual == 'YELLOW' %}is-on{% endif %}"></i><i class="lamp lamp-green {% if direction.actual == 'GREEN' %}is-on{% endif %}"></i></span><span class="signal-text state-{{ direction.actual|lower }}">{{ direction.actual }}</span></div>
+          </div>
+          <div class="approach-metrics"><span class="queue-metric"><strong>{{ direction.queue_count }}</strong> queued</span><span class="wait-metric">oldest {{ direction.oldest_wait_seconds }}s</span></div>
+          <div class="vehicle-chips">{% for type, count in direction.vehicle_types.items %}<span class="vehicle-chip vehicle-{{ type|lower }}">{{ type|vehicle_label }} ×{{ count }}</span>{% empty %}<span class="vehicle-empty">—</span>{% endfor %}</div>
+        </article>
+        {% endif %}
+      {% endfor %}
+    </div>
+    <div class="intersection-footer">
+      <span><span class="dot dot-green"></span> Actual and desired are tracked independently</span>
+      <span>CPU clock {{ snapshot.server_time|date:"H:i:s" }} UTC</span>
+    </div>
+  </section>
+
+  <aside class="side-stack">
+    <section class="panel" aria-labelledby="transition-heading">
+      <div class="panel-head panel-head-tight">
+        <div>
+          <span class="eyebrow">CLEARANCE SEQUENCE</span>
+          <h2 id="transition-heading">Transition lifecycle</h2>
+        </div>
+        {% if snapshot.transition %}<span class="tag tag-neutral">{{ snapshot.transition.status|pretty_enum }}</span>{% endif %}
+      </div>
+      {% if snapshot.transition %}
+        <div class="phase-track" role="list" aria-label="Transition phases">
+          <div class="phase-step {% if snapshot.transition.phase == 'CLEAR_YELLOW' %}is-current{% endif %}">
+            <span class="phase-index">1</span><span class="phase-name">YELLOW</span><span class="phase-time">{{ snapshot.junction.timings.yellow_seconds }}s</span>
+          </div>
+          <div class="phase-step {% if snapshot.transition.phase == 'ALL_RED' %}is-current{% elif snapshot.transition.phase == 'ACTIVATE_GREEN' %}is-complete{% endif %}">
+            <span class="phase-index">2</span><span class="phase-name">ALL RED</span><span class="phase-time">{{ snapshot.junction.timings.all_red_seconds }}s</span>
+          </div>
+          <div class="phase-step {% if snapshot.transition.phase == 'ACTIVATE_GREEN' %}is-current{% endif %}">
+            <span class="phase-index">3</span><span class="phase-name">GREEN</span><span class="phase-time">confirm</span>
+          </div>
+        </div>
+        <dl class="detail-list">
+          <div><dt>Origin</dt><dd>{{ snapshot.transition.origin|pretty_enum }}</dd></div>
+          <div><dt>Target</dt><dd>{{ snapshot.transition.target_axis }}{% if snapshot.transition.target_direction %} · {{ snapshot.transition.target_direction }}{% endif %}</dd></div>
+          <div><dt>Transition</dt><dd class="mono">#{{ snapshot.transition.id }} · {{ snapshot.transition.transition_uid|short_uid }}</dd></div>
+          <div><dt>Next phase</dt><dd>{% if snapshot.transition.phase_due_at %}<time data-countdown data-due="{{ snapshot.transition.phase_due_at|date:'c' }}">{{ snapshot.transition.phase_due_at|date:"H:i:s" }} UTC</time>{% else %}Awaiting PLC confirmation{% endif %}</dd></div>
+        </dl>
+        {% if snapshot.transition.reason %}<p class="panel-footnote">{{ snapshot.transition.reason }}</p>{% endif %}
+      {% else %}
+        <div class="empty-inline">
+          <strong>No transition in progress</strong>
+          <p>{% if snapshot.junction.mode == "AUTOMATIC" %}The scheduler is holding the current release or waiting for traffic.{% else %}Scheduling is paused by {{ snapshot.junction.mode|pretty_enum }} mode.{% endif %}</p>
+        </div>
+      {% endif %}
+    </section>
+
+    <section class="panel" aria-labelledby="controller-heading">
+      <div class="panel-head panel-head-tight">
+        <div>
+          <span class="eyebrow">CONTROLLER ADAPTER</span>
+          <h2 id="controller-heading">Last PLC command</h2>
+        </div>
+        {% if snapshot.controller_command %}<span class="tag {% if snapshot.controller_command.is_outstanding %}tag-warn{% else %}tag-neutral{% endif %}">{{ snapshot.controller_command.status }}</span>{% endif %}
+      </div>
+      {% if snapshot.controller_command %}
+        <dl class="detail-list">
+          <div><dt>Command</dt><dd class="mono">{{ snapshot.controller_command.command_uid|short_uid }}</dd></div>
+          <div><dt>Type</dt><dd>{{ snapshot.controller_command.command_type|pretty_enum }}</dd></div>
+          <div><dt>Desired signals</dt><dd class="mono state-brief">{{ snapshot.controller_command.desired_payload.signals|state_brief }}</dd></div>
+          <div><dt>Expiry</dt><dd>{% if snapshot.controller_command.expires_at %}<time data-countdown data-due="{{ snapshot.controller_command.expires_at|date:'c' }}">{{ snapshot.controller_command.expires_at|date:"H:i:s" }} UTC</time>{% else %}—{% endif %}</dd></div>
+        </dl>
+        {% if snapshot.controller_command.is_outstanding %}
+          <p class="callout callout-warn">Awaiting PLC confirmation. ACT lamps remain unchanged until ACK.</p>
+        {% else %}
+          <p class="callout">{{ snapshot.controller_command.detail|default:"Command resolved." }}</p>
+        {% endif %}
+      {% else %}
+        <div class="empty-inline"><strong>No controller commands yet</strong><p>Commands appear here as soon as the worker schedules a phase.</p></div>
+      {% endif %}
+    </section>
+
+    <section class="panel" aria-labelledby="queues-heading">
+      <div class="panel-head panel-head-tight">
+        <div>
+          <span class="eyebrow">APPROACH DEMAND</span>
+          <h2 id="queues-heading">Queue summary</h2>
+        </div>
+      </div>
+      <table class="data-table compact">
+        <thead><tr><th>Approach</th><th class="num">Queue</th><th class="num">Oldest</th><th>Priority mix</th></tr></thead>
+        <tbody>
+          {% for direction in snapshot.directions %}
+            <tr>
+              <td><span class="direction-key">{{ direction.direction }}</span></td>
+              <td class="num mono">{{ direction.queue_count }}</td>
+              <td class="num mono">{{ direction.oldest_wait_seconds }}s</td>
+              <td class="mix">
+                {% for type, count in direction.vehicle_types.items %}<span class="mini-tag vehicle-{{ type|lower }}">{{ type|vehicle_label }} {{ count }}</span>{% empty %}<span class="muted">—</span>{% endfor %}
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </section>
+  </aside>
+</div>
+
+<section class="panel activity-panel" aria-labelledby="activity-heading">
+  <div class="panel-head panel-head-tight">
+    <div>
+      <span class="eyebrow">AUDIT STREAM</span>
+      <h2 id="activity-heading">Recent system activity</h2>
+    </div>
+    <a class="text-link" href="/audit/?junction={{ snapshot.junction.id }}">Open full audit history →</a>
+  </div>
+  {% if snapshot.recent_activity %}
+    <div class="activity-list">
+      {% for row in snapshot.recent_activity %}
+        <div class="activity-row">
+          <time class="activity-time mono">{{ row.created_at|date:"H:i:s" }}</time>
+          <span class="event-badge {{ row.event_type|event_class }}">{{ row.event_type|pretty_enum }}</span>
+          <span class="activity-direction">{{ row.direction|default:"—" }}</span>
+          <span class="activity-state mono">{{ row.previous_state|state_brief }}{% if row.previous_state %} → {% endif %}{{ row.new_state|state_brief }}</span>
+          <span class="activity-actor">{{ row.actor }}</span>
+        </div>
+      {% endfor %}
+    </div>
+  {% else %}
+    <p class="empty-inline">No activity recorded yet.</p>
+  {% endif %}
+</section>
+{% endif %}

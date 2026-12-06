@@ -1,0 +1,7 @@
+# Tested with Python 3.13.2 on Windows.
+# Django 6 requires Python 3.12+.
+Django==6.1.4
+djangorestframework==3.18.3
+asgiref==3.13.0
+sqlparse==0.6.1
+tzdata==2026.6; platform_system == "Windows"

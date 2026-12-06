@@ -1,0 +1,530 @@
+{
+  "info": {
+    "_postman_id": "b7f7e0b6-7a8b-4f0e-9f4e-1234567890ab",
+    "name": "Factory Floor Traffic & Bay Interlock",
+    "description": "Runnable API collection for the Factory Floor Traffic & Bay Interlock assessment. Start Django and the worker first:\n\n  python manage.py migrate\n  python manage.py seed_demo\n  python manage.py run_traffic_worker --interval 1\n  python manage.py runserver 127.0.0.1:8000\n\nEvery request talks to the real backend. The controller requests are the simulated PLC boundary; no signal state is written by the console or by this collection except through ACK payloads.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://127.0.0.1:8000",
+      "type": "string"
+    },
+    {
+      "key": "junction_id",
+      "value": "1",
+      "type": "string"
+    },
+    {
+      "key": "vehicle_id",
+      "value": "PM-T-1",
+      "type": "string"
+    },
+    {
+      "key": "command_uid",
+      "value": "",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "00 · Health",
+      "item": [
+        {
+          "name": "Health and worker heartbeat",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/health",
+              "host": ["{{base_url}}"],
+              "path": ["api", "health"]
+            },
+            "description": "Liveness, database connectivity and whether the transition worker heartbeat is younger than 5 seconds."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('database reachable', () => pm.expect(body.data.database).to.eql(true));",
+                  "pm.test('worker object present', () => pm.expect(body.data).to.have.property('worker'));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "01 · Junctions",
+      "item": [
+        {
+          "name": "List junctions",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/junctions",
+              "host": ["{{base_url}}"],
+              "path": ["api", "junctions"]
+            },
+            "description": "Read model with mode, controller status, active axis, queue total and confirmed actual greens."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "const rows = pm.response.json().data;",
+                  "if (rows.length) { pm.collectionVariables.set('junction_id', String(rows[0].id)); }"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Create junction (dynamic)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"code\": \"PM-{{$timestamp}}\",\n  \"name\": \"Postman dynamic junction\",\n  \"location\": \"Factory floor · API demo\",\n  \"actor\": \"postman\",\n  \"enabled_directions\": [\"NORTH\", \"SOUTH\", \"EAST\", \"WEST\"],\n  \"timings\": {\n    \"yellow_seconds\": 5,\n    \"all_red_seconds\": 2,\n    \"min_green_seconds\": 8,\n    \"max_green_seconds\": 45,\n    \"manual_override_seconds\": 120,\n    \"command_timeout_seconds\": 15\n  }\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{base_url}}/api/junctions",
+              "host": ["{{base_url}}"],
+              "path": ["api", "junctions"]
+            },
+            "description": "Creates all four direction configs and RED signal rows atomically, plus a JUNCTION_CREATED audit record. The response id is saved to {{junction_id}}."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('HTTP 201', () => pm.response.to.have.status(201));",
+                  "const body = pm.response.json();",
+                  "pm.collectionVariables.set('junction_id', String(body.data.junction.id));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Junction detail / console snapshot",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/junctions/{{junction_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["api", "junctions", "{{junction_id}}"]
+            },
+            "description": "The same read model the console polls: desired and actual signals per direction, queues, worker heartbeat, active transition and last controller command."
+          }
+        },
+        {
+          "name": "Active transitions",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/junctions/{{junction_id}}/transitions?active=true",
+              "host": ["{{base_url}}"],
+              "path": ["api", "junctions", "{{junction_id}}", "transitions"],
+              "query": [{ "key": "active", "value": "true" }]
+            }
+          }
+        },
+        {
+          "name": "Operator command log",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/junctions/{{junction_id}}/commands?limit=50",
+              "host": ["{{base_url}}"],
+              "path": ["api", "junctions", "{{junction_id}}", "commands"],
+              "query": [{ "key": "limit", "value": "50" }]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "02 · Telemetry",
+      "item": [
+        {
+          "name": "Vehicle arrived (TRUCK / NORTH)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"event_id\": \"{{$guid}}\",\n  \"vehicle_id\": \"PM-T-{{$timestamp}}\",\n  \"vehicle_type\": \"TRUCK\",\n  \"sequence_no\": 1,\n  \"timestamp\": \"{{$isoTimestamp}}\",\n  \"junction_id\": {{junction_id}},\n  \"direction\": \"NORTH\",\n  \"event_type\": \"VEHICLE_ARRIVED\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{base_url}}/api/telemetry/events",
+              "host": ["{{base_url}}"],
+              "path": ["api", "telemetry", "events"]
+            },
+            "description": "Idempotent telemetry fact. event_id is globally unique; a repeat returns 200 with duplicate=true. The vehicle id is saved for the clearance request."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('HTTP 201 applied', () => pm.response.to.have.status(201));",
+                  "const body = pm.response.json();",
+                  "pm.test('event applied', () => pm.expect(body.data.applied).to.eql(true));",
+                  "pm.collectionVariables.set('vehicle_id', body.data.vehicle_id);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Vehicle cleared (uses saved vehicle id)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"event_id\": \"{{$guid}}\",\n  \"vehicle_id\": \"{{vehicle_id}}\",\n  \"vehicle_type\": \"TRUCK\",\n  \"sequence_no\": 2,\n  \"timestamp\": \"{{$isoTimestamp}}\",\n  \"junction_id\": {{junction_id}},\n  \"direction\": \"NORTH\",\n  \"event_type\": \"VEHICLE_CLEARED\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{base_url}}/api/telemetry/events",
+              "host": ["{{base_url}}"],
+              "path": ["api", "telemetry", "events"]
+            },
+            "description": "Sequence 2 is greater than the arrival sequence, so it is accepted. A repeated event_id is idempotent; an out-of-order sequence is persisted as STALE_SEQUENCE and does not mutate the queue."
+          }
+        },
+        {
+          "name": "Duplicate event (idempotency demo)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"event_id\": \"fixed-duplicate-demo-event\",\n  \"vehicle_id\": \"PM-DUP-1\",\n  \"vehicle_type\": \"FORKLIFT\",\n  \"sequence_no\": 1,\n  \"timestamp\": \"{{$isoTimestamp}}\",\n  \"junction_id\": {{junction_id}},\n  \"direction\": \"EAST\",\n  \"event_type\": \"VEHICLE_ARRIVED\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{base_url}}/api/telemetry/events",
+              "host": ["{{base_url}}"],
+              "path": ["api", "telemetry", "events"]
+            },
+            "description": "Send this twice. First call returns 201/applied=true; second returns 200 with meta.duplicate=true and meta.applied=false."
+          }
+        }
+      ]
+    },
+    {
+      "name": "03 · Operator commands",
+      "item": [
+        {
+          "name": "Manual GREEN request",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"command_type\": \"MANUAL_GREEN_REQUEST\",\n  \"direction\": \"NORTH\",\n  \"operator_name\": \"postman-operator\",\n  \"note\": \"Manual request from the Postman collection\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{base_url}}/api/junctions/{{junction_id}}/commands",
+              "host": ["{{base_url}}"],
+              "path": ["api", "junctions", "{{junction_id}}", "commands"]
+            },
+            "description": "Never writes a signal directly. The service either creates a clearance transition, queues behind one, or rejects the intent. A conflicting manual request is QUEUED and supersedes older queued manual commands."
+          }
+        },
+        {
+          "name": "Emergency request (EAST)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"command_type\": \"EMERGENCY_REQUEST\",\n  \"direction\": \"EAST\",\n  \"operator_name\": \"postman-operator\",\n  \"note\": \"Emergency preemption must still clear YELLOW and ALL RED\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{base_url}}/api/junctions/{{junction_id}}/commands",
+              "host": ["{{base_url}}"],
+              "path": ["api", "junctions", "{{junction_id}}", "commands"]
+            },
+            "description": "Emergency outranks automatic/manual scheduling, cancels a conflicting in-flight transition, and starts the same YELLOW → ALL RED → GREEN clearance. Mode becomes EMERGENCY and is restored only after emergency presence clears."
+          }
+        },
+        {
+          "name": "Return to automatic",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"command_type\": \"RETURN_TO_AUTOMATIC\",\n  \"operator_name\": \"postman-operator\",\n  \"note\": \"Recover from manual or degraded mode\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{base_url}}/api/junctions/{{junction_id}}/commands",
+              "host": ["{{base_url}}"],
+              "path": ["api", "junctions", "{{junction_id}}", "commands"]
+            },
+            "description": "Supersedes queued manual commands. From DEGRADED/FAIL_SAFE it requires the controller to be ONLINE; a heartbeat is not enough to fabricate actual state."
+          }
+        },
+        {
+          "name": "Optimistic versioning conflict (expected_version=0)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"command_type\": \"MANUAL_GREEN_REQUEST\",\n  \"direction\": \"SOUTH\",\n  \"operator_name\": \"postman-operator\",\n  \"expected_version\": 0\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{base_url}}/api/junctions/{{junction_id}}/commands",
+              "host": ["{{base_url}}"],
+              "path": ["api", "junctions", "{{junction_id}}", "commands"]
+            },
+            "description": "Demonstrates optimistic concurrency: the command is persisted as REJECTED with a version-conflict audit row and HTTP 409. Remove expected_version for a normal request."
+          }
+        }
+      ]
+    },
+    {
+      "name": "04 · Controller simulation",
+      "item": [
+        {
+          "name": "Controller heartbeat ONLINE",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"junction_id\": {{junction_id}},\n  \"controller_id\": \"PLC-SIM-1\",\n  \"status\": \"ONLINE\",\n  \"reason\": \"Postman heartbeat\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{base_url}}/api/controller/heartbeat",
+              "host": ["{{base_url}}"],
+              "path": ["api", "controller", "heartbeat"]
+            },
+            "description": "Updates availability only. It is the recovery path from OFFLINE and does not clear DEGRADED/FAIL_SAFE by itself."
+          }
+        },
+        {
+          "name": "Outstanding controller commands (captures command_uid)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/controller/commands?junction_id={{junction_id}}&status=OUTSTANDING&limit=10",
+              "host": ["{{base_url}}"],
+              "path": ["api", "controller", "commands"],
+              "query": [
+                { "key": "junction_id", "value": "{{junction_id}}" },
+                { "key": "status", "value": "OUTSTANDING" },
+                { "key": "limit", "value": "10" }
+              ]
+            },
+            "description": "Lists PENDING, SENT and DELAYED commands. Run this after a worker tick has dispatched a phase. The newest command_uid is saved for the ACK requests."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const rows = pm.response.json().data;",
+                  "if (rows.length) { pm.collectionVariables.set('command_uid', rows[0].command_uid); }",
+                  "pm.test('outstanding command available', () => pm.expect(rows.length).to.be.above(0));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "ACK (simulator applies desired state)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"command_uid\": \"{{command_uid}}\",\n  \"outcome\": \"ACK\",\n  \"controller_id\": \"PLC-SIM-1\",\n  \"reason\": \"Applied commanded signals\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{base_url}}/api/controller/ack",
+              "host": ["{{base_url}}"],
+              "path": ["api", "controller", "ack"]
+            },
+            "description": "Omitting actual_signals means the simulator applied the commanded state. A real PLC should send actual_signals; a mismatch or conflicting GREEN engages fail-safe. Actual state only changes from an ACK payload."
+          }
+        },
+        {
+          "name": "ACK with explicit actual_signals",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"command_uid\": \"{{command_uid}}\",\n  \"outcome\": \"ACK\",\n  \"controller_id\": \"PLC-SIM-1\",\n  \"actual_signals\": {\n    \"NORTH\": \"RED\",\n    \"SOUTH\": \"RED\",\n    \"EAST\": \"YELLOW\",\n    \"WEST\": \"YELLOW\"\n  },\n  \"reason\": \"Explicit PLC readback example\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{base_url}}/api/controller/ack",
+              "host": ["{{base_url}}"],
+              "path": ["api", "controller", "ack"]
+            },
+            "description": "Example readback for the YELLOW phase. Run it only when the commanded phase is EAST/WEST YELLOW; any mismatch is recorded as a NACK-like fail-safe, not silently accepted."
+          }
+        },
+        {
+          "name": "NACK (fail-safe)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"command_uid\": \"{{command_uid}}\",\n  \"outcome\": \"NACK\",\n  \"controller_id\": \"PLC-SIM-1\",\n  \"reason\": \"Simulated PLC interlock rejection\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{base_url}}/api/controller/ack",
+              "host": ["{{base_url}}"],
+              "path": ["api", "controller", "ack"]
+            },
+            "description": "Cancels the transition, forces desired ALL_RED, engages DEGRADED (or FAIL_SAFE for a safety violation) and sends a fail-safe all-red controller command."
+          }
+        },
+        {
+          "name": "OFFLINE (fail-safe)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"command_uid\": \"{{command_uid}}\",\n  \"outcome\": \"OFFLINE\",\n  \"controller_id\": \"PLC-SIM-1\",\n  \"reason\": \"Simulated controller link loss\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{base_url}}/api/controller/ack",
+              "host": ["{{base_url}}"],
+              "path": ["api", "controller", "ack"]
+            },
+            "description": "Marks the controller OFFLINE, fails the transition and demands ALL_RED. Recovery requires heartbeat ONLINE followed by RETURN_TO_AUTOMATIC."
+          }
+        },
+        {
+          "name": "DELAYED ACK (3 seconds)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"command_uid\": \"{{command_uid}}\",\n  \"outcome\": \"DELAYED\",\n  \"delay_seconds\": 3,\n  \"controller_id\": \"PLC-SIM-1\",\n  \"reason\": \"PLC is busy\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{base_url}}/api/controller/ack",
+              "host": ["{{base_url}}"],
+              "path": ["api", "controller", "ack"]
+            },
+            "description": "Keeps the command outstanding with a new expiry. If no final ACK arrives before expiry, the worker records CONTROLLER_TIMEOUT and fails safe."
+          }
+        },
+        {
+          "name": "Controller heartbeat OFFLINE",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"junction_id\": {{junction_id}},\n  \"controller_id\": \"PLC-SIM-1\",\n  \"status\": \"OFFLINE\",\n  \"reason\": \"Postman outage simulation\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{base_url}}/api/controller/heartbeat",
+              "host": ["{{base_url}}"],
+              "path": ["api", "controller", "heartbeat"]
+            },
+            "description": "Marks the controller unavailable. The scheduler refuses to create new transitions while OFFLINE."
+          }
+        }
+      ]
+    },
+    {
+      "name": "05 · Audit & history",
+      "item": [
+        {
+          "name": "History (filter by event type)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/junctions/{{junction_id}}/history?event_type=CONTROLLER_ACK&limit=50&offset=0",
+              "host": ["{{base_url}}"],
+              "path": ["api", "junctions", "{{junction_id}}", "history"],
+              "query": [
+                { "key": "event_type", "value": "CONTROLLER_ACK" },
+                { "key": "limit", "value": "50" },
+                { "key": "offset", "value": "0" }
+              ]
+            },
+            "description": "Newest-first immutable audit rows. Valid filters: event_type, direction, mode, since (ISO-8601), limit, offset."
+          }
+        },
+        {
+          "name": "History alias module (filter by mode)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/audit/junctions/{{junction_id}}/history?mode=AUTOMATIC&limit=50",
+              "host": ["{{base_url}}"],
+              "path": ["api", "audit", "junctions", "{{junction_id}}", "history"],
+              "query": [
+                { "key": "mode", "value": "AUTOMATIC" },
+                { "key": "limit", "value": "50" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "History filter validation error",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/junctions/{{junction_id}}/history?limit=0",
+              "host": ["{{base_url}}"],
+              "path": ["api", "junctions", "{{junction_id}}", "history"],
+              "query": [{ "key": "limit", "value": "0" }]
+            },
+            "description": "Expected HTTP 400 with the standard error envelope and code VALIDATION_ERROR."
+          }
+        }
+      ]
+    }
+  ]
+}

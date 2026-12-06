@@ -1,0 +1,109 @@
+{% extends "console/base.html" %}
+{% load static traffic_ui %}
+{% block title %}Audit history{% endblock %}
+{% block page_key %}audit{% endblock %}
+{% block content %}
+
+<section class="page-heading">
+  <div>
+    <span class="eyebrow">APPEND-ONLY EVENT LOG</span>
+    <h1>Audit history</h1>
+    <p>Every accepted command, telemetry outcome, signal change, controller response and safety decision is recorded. Rows are immutable; this screen only reads them.</p>
+  </div>
+  {% if selected_junction %}
+    <div class="mode-chip {{ selected_junction.mode|mode_class }}">
+      <span class="chip-dot" aria-hidden="true"></span>
+      <span>{{ selected_junction.code }} · {{ selected_junction.mode|pretty_enum }}</span>
+    </div>
+  {% endif %}
+</section>
+
+{% if not selected_junction %}
+  <section class="empty-state panel">
+    <span class="eyebrow">NO JUNCTION SELECTED</span>
+    <h1>There is no audit stream yet</h1>
+    <p>Create a junction first. Audit rows are written by the domain services, not by the browser.</p>
+    <a class="btn btn-primary" href="/junctions/">Go to junction management</a>
+  </section>
+{% else %}
+  <section class="console-toolbar">
+    <div class="toolbar-left">
+      <label class="field field-inline">
+        <span class="field-label">Junction</span>
+        <select id="junction-selector" class="select">
+          {% for junction in junctions %}
+            <option value="{{ junction.id }}" {% if junction.id == selected_junction.pk %}selected{% endif %}>
+              {{ junction.code }} · {{ junction.name }}
+            </option>
+          {% endfor %}
+        </select>
+      </label>
+      <span class="toolbar-note">Newest first · capped at 200 rows per query</span>
+    </div>
+    <div class="toolbar-right">
+      <a class="text-link" href="/?junction={{ selected_junction.pk }}">← Live console</a>
+    </div>
+  </section>
+
+  <form
+    class="filter-bar"
+    id="audit-filter-form"
+    action="/audit/"
+    method="get"
+    hx-get="/console/partials/audit/"
+    hx-target="#audit-table"
+    hx-swap="innerHTML"
+    hx-trigger="change, submit"
+  >
+    <input type="hidden" name="junction" value="{{ selected_junction.pk }}">
+    <label class="field">
+      <span class="field-label">Event type</span>
+      <select class="select" name="event_type">
+        <option value="">All event types</option>
+        {% for event_type in audit_event_types %}
+          <option value="{{ event_type }}" {% if filters.event_type == event_type %}selected{% endif %}>{{ event_type|pretty_enum }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label class="field">
+      <span class="field-label">Direction</span>
+      <select class="select" name="direction">
+        <option value="">All directions</option>
+        {% for direction in directions %}
+          <option value="{{ direction }}" {% if filters.direction == direction %}selected{% endif %}>{{ direction }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label class="field">
+      <span class="field-label">Mode</span>
+      <select class="select" name="mode">
+        <option value="">All modes</option>
+        {% for mode in modes %}
+          <option value="{{ mode }}" {% if filters.mode == mode %}selected{% endif %}>{{ mode|pretty_enum }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <div class="field">
+      <span class="field-label">Filters</span>
+      <div class="button-row">
+        <button type="submit" class="btn btn-primary">Apply</button>
+        <a class="btn btn-ghost" href="/audit/?junction={{ selected_junction.pk }}">Reset</a>
+      </div>
+    </div>
+  </form>
+
+  <section class="panel" aria-labelledby="audit-heading">
+    <div class="panel-head panel-head-tight">
+      <div>
+        <span class="eyebrow">IMMUTABLE RECORDS · {{ selected_junction.code }}</span>
+        <h2 id="audit-heading">Recorded events</h2>
+      </div>
+      <span class="tag tag-neutral">READ ONLY</span>
+    </div>
+    <div id="audit-table" aria-live="polite">
+      {% include "console/_audit_table.html" %}
+    </div>
+  </section>
+{% endif %}
+
+{% endblock %}

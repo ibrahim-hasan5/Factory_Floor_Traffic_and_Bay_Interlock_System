@@ -1,0 +1,60 @@
+{% load traffic_ui %}
+{% if rows %}
+  <div class="audit-table-wrap">
+    <table class="data-table audit-table">
+      <thead>
+        <tr>
+          <th>Time (UTC)</th>
+          <th>Event</th>
+          <th>Direction</th>
+          <th>Mode</th>
+          <th>State change</th>
+          <th>Actor</th>
+          <th>Links</th>
+          <th>Details</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in rows %}
+          <tr>
+            <td class="cell-mono">{{ row.created_at|date:"Y-m-d H:i:s" }}</td>
+            <td><span class="event-badge {{ row.event_type|event_class }}">{{ row.event_type|pretty_enum }}</span></td>
+            <td class="cell-mono">{{ row.direction|default:"—" }}</td>
+            <td class="cell-mono">{% if row.mode %}{{ row.mode|pretty_enum }}{% else %}—{% endif %}</td>
+            <td class="state-pair">
+              {{ row.previous_state|state_brief }}
+              {% if row.previous_state %}<span class="arrow">→</span>{% endif %}
+              {{ row.new_state|state_brief }}
+            </td>
+            <td class="cell-wrap">{{ row.actor|default:"—" }}</td>
+            <td class="cell-mono">
+              {% if row.transition_id %}<span title="Transition">#{{ row.transition_id }}</span>{% endif %}
+              {% if row.operator_command_id %}<span title="Operator command"> · C{{ row.operator_command_id }}</span>{% endif %}
+              {% if row.controller_command_uid %}<span title="Controller command">{{ row.controller_command_uid|short_uid }}</span>{% endif %}
+              {% if not row.transition_id and not row.operator_command_id and not row.controller_command_uid %}—{% endif %}
+            </td>
+            <td>
+              {% if row.metadata %}
+                <details class="json-details">
+                  <summary>JSON</summary>
+                  <pre>{{ row.metadata|json_compact }}</pre>
+                </details>
+              {% else %}
+                <span class="muted">—</span>
+              {% endif %}
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <div class="table-meta">
+    <span><span class="mono">{{ rows|length }}</span> row{{ rows|length|pluralize }} shown. The newest 200 matching records are returned.</span>
+    <span class="mono">IMMUTABLE · NO UPDATE OR DELETE ENDPOINT</span>
+  </div>
+{% else %}
+  <div class="empty-inline">
+    <strong>No audit rows match these filters.</strong>
+    <p>Clear the filters or send telemetry / controller traffic to generate records. Audit rows are never fabricated by the console.</p>
+  </div>
+{% endif %}
