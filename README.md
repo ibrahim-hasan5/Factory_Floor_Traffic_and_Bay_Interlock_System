@@ -1,5 +1,6 @@
 # Factory Floor Traffic & Bay Interlock System
 
+Live link - https://factory-floor-traffic-and-bay-interlock.onrender.com
 Production-minded reference implementation for the **CSI Smart Tech backend internship assessment (V3)**. It combines a framework-agnostic traffic state machine, deterministic scheduling, idempotent telemetry ingestion, a simulated PLC controller boundary, append-only audit history, crash recovery and an industrial operator console.
 
 | | |
