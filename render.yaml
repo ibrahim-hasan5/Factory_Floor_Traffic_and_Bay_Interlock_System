@@ -1,0 +1,64 @@
+# Render Blueprint for the Factory Floor Traffic & Bay Interlock System.
+#
+# This default blueprint is free-plan compatible: one web service plus one
+# PostgreSQL database. The required traffic worker runs as a supervised
+# separate process inside the web container (demo mode).
+#
+# For production, see RENDER_DEPLOY.md:
+#   - set RUN_WORKER_IN_WEB=0 on the web service;
+#   - add a paid Background Worker service with the same DATABASE_URL and
+#     start command: python manage.py run_traffic_worker --interval 1
+#   - use a paid web plan and preDeployCommand for migrations.
+databases:
+  - name: factory-traffic-db
+    databaseName: factory_traffic
+    user: factory
+    plan: free
+
+services:
+  - type: web
+    name: factory-traffic-console
+    runtime: python
+    plan: free
+    buildCommand: bash scripts/render_build.sh
+    startCommand: bash scripts/render_start.sh
+    healthCheckPath: /api/health
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.13.2"
+      - key: DJANGO_DEBUG
+        value: "0"
+      - key: DJANGO_SECRET_KEY
+        generateValue: true
+      - key: DJANGO_ALLOWED_HOSTS
+        value: ".onrender.com,localhost,127.0.0.1"
+      - key: DJANGO_SECURE_SSL_REDIRECT
+        value: "1"
+      - key: DJANGO_SECURE_HSTS_SECONDS
+        value: "31536000"
+      - key: DJANGO_LOG_LEVEL
+        value: "INFO"
+
+      # Demo convenience: create Junction A if it does not exist. This does
+      # not fabricate telemetry or controller ACKs.
+      - key: SEED_DEMO
+        value: "1"
+
+      # Free-plan demo mode: worker runs in the same container as the web app.
+      # Set to 0 and use a separate Render Background Worker in production.
+      - key: RUN_WORKER_IN_WEB
+        value: "1"
+      - key: WORKER_INTERVAL
+        value: "1"
+
+      # One Gunicorn process is required for the embedded-worker demo mode.
+      # A production web service can increase this once the worker is separate.
+      - key: WEB_CONCURRENCY
+        value: "1"
+      - key: WEB_THREADS
+        value: "4"
+
+      - key: DATABASE_URL
+        fromDatabase:
+          name: factory-traffic-db
+          property: connectionString
